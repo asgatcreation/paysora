@@ -1,0 +1,52 @@
+# Local development services.
+#
+# Production uses Neon (Postgres) and Upstash (Redis). These containers exist
+# so development and tests do not depend on a network service, and so CI can
+# run the same integration tests against a real Postgres.
+#
+#   docker compose up -d
+#
+# Ports are deliberately unusual, and bound to localhost only, so they cannot
+# collide with the other projects already running on this machine (moja,
+# curavia, floatbook and nigeria-economic all hold Postgres or Redis ports).
+# Checked free on 2026-11-02: 55434 and 56381.
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: paysora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: paysora
+      POSTGRES_PASSWORD: paysora_local_dev
+      POSTGRES_DB: paysora
+    ports:
+      - '127.0.0.1:55434:5432'
+    volumes:
+      # Postgres 18+ images store data in a major-version subdirectory, so the
+      # mount belongs at /var/lib/postgresql, NOT /var/lib/postgresql/data.
+      # Mounting the old path makes the container refuse to start.
+      - paysora-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U paysora -d paysora']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    container_name: paysora-redis
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:56381:6379'
+    volumes:
+      - paysora-redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  paysora-postgres-data:
+  paysora-redis-data:

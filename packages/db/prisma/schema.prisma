@@ -1,0 +1,311 @@
+// Paysora database schema.
+//
+// Milestone 2 covers identity and workspaces only. Clients, catalogue,
+// invoices, payments, the ledger and the webhook inbox arrive in later
+// milestones; the full intended model is documented in docs/02-data-model.md.
+//
+// Conventions:
+//   - Primary keys are UUIDv7: time-ordered, so they index and sort well.
+//   - Table and column names are snake_case in Postgres, camelCase in code.
+//   - Every business-scoped table carries businessId with an index starting
+//     on it, so tenant isolation is cheap to enforce and cheap to query.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Prisma 7 no longer accepts connection URLs here. The URL for migrations
+// lives in prisma.config.ts, and the runtime client is constructed with a
+// driver adapter (see src/index.ts).
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+//
+// These four models are the shape Better Auth expects. Paysora keeps identity
+// in Better Auth's hands and owns the workspace layer itself, rather than
+// using the organization plugin: businessId ends up on roughly forty tables,
+// and the ledger needs full control of that model.
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false) @map("email_verified")
+  image         String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  // Two-factor (Better Auth twoFactor plugin).
+  twoFactorEnabled Boolean @default(false) @map("two_factor_enabled")
+
+  sessions      Session[]
+  accounts      Account[]
+  twoFactors    TwoFactor[]
+  memberships   Membership[]
+  invitesSent   Invitation[]  @relation("InvitationInviter")
+  auditLogs     AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  token     String   @unique
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Which workspace this session is currently looking at. Validated against
+  // the user's memberships on every request - never trusted on its own.
+  activeBusinessId String? @map("active_business_id")
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeBusiness Business? @relation(fields: [activeBusinessId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([activeBusinessId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id
+  userId                String    @map("user_id")
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  idToken               String?   @map("id_token")
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model TwoFactor {
+  id          String @id
+  userId      String @map("user_id")
+  /// TOTP secret, encrypted at rest.
+  secret      String
+  /// Recovery codes, stored hashed.
+  backupCodes String @map("backup_codes")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("two_factors")
+}
+
+/// Every sign-in attempt, successful or not. Drives account lockout and
+/// gives the user a device list they can act on.
+model LoginAttempt {
+  id        String   @id @default(uuid(7))
+  email     String
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  succeeded Boolean
+  reason    String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([email, createdAt])
+  @@index([ipAddress, createdAt])
+  @@map("login_attempts")
+}
+
+// ---------------------------------------------------------------------------
+// Workspaces
+// ---------------------------------------------------------------------------
+
+enum Role {
+  OWNER
+  ADMIN
+  ACCOUNTANT
+  STAFF
+  VIEWER
+
+  @@map("role")
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+
+  @@map("membership_status")
+}
+
+enum BusinessType {
+  FREELANCER
+  BUSINESS
+
+  @@map("business_type")
+}
+
+/// A workspace. One user can own or belong to several.
+model Business {
+  id   String       @id @default(uuid(7))
+  name String
+  slug String       @unique
+  type BusinessType @default(FREELANCER)
+
+  // Branding
+  logoKey    String? @map("logo_key")
+  brandColor String  @default("#0F766E") @map("brand_color")
+
+  // Statutory and contact details
+  address      String?
+  phone        String?
+  email        String?
+  website      String?
+  tin          String?
+  vatRegistered Boolean @default(false) @map("vat_registered")
+  /// VAT rate in basis points. 750 = 7.5%, the Nigerian default.
+  vatRateBp    Int     @default(750) @map("vat_rate_bp")
+
+  // Invoicing defaults
+  defaultCurrency         String @default("NGN") @map("default_currency")
+  invoiceNumberFormat     String @default("INV-{YYYY}-{0000}") @map("invoice_number_format")
+  defaultPaymentTermsDays Int    @default(14) @map("default_payment_terms_days")
+  invoiceNotes            String? @map("invoice_notes")
+  signatureKey            String? @map("signature_key")
+
+  /// Demo workspaces are reset nightly. Real businesses are never touched.
+  isDemo Boolean @default(false) @map("is_demo")
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  memberships      Membership[]
+  invitations      Invitation[]
+  onboardingSteps  OnboardingStep[]
+  auditLogs        AuditLog[]
+  activeInSessions Session[]
+
+  @@index([deletedAt])
+  @@map("businesses")
+}
+
+model Membership {
+  id         String           @id @default(uuid(7))
+  userId     String           @map("user_id")
+  businessId String           @map("business_id")
+  role       Role
+  status     MembershipStatus @default(ACTIVE)
+  createdAt  DateTime         @default(now()) @map("created_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, businessId])
+  @@index([businessId, role])
+  @@map("memberships")
+}
+
+model Invitation {
+  id         String    @id @default(uuid(7))
+  businessId String    @map("business_id")
+  email      String
+  role       Role
+  /// Hash of the invite token. The raw token only ever exists in the email.
+  tokenHash  String    @unique @map("token_hash")
+  invitedById String?  @map("invited_by_id")
+  expiresAt  DateTime  @map("expires_at")
+  acceptedAt DateTime? @map("accepted_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invitedBy User?    @relation("InvitationInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@unique([businessId, email])
+  @@index([email])
+  @@map("invitations")
+}
+
+enum OnboardingStepKey {
+  PROFILE
+  CONNECT_PROVIDER
+  FIRST_CLIENT
+  FIRST_INVOICE
+
+  @@map("onboarding_step_key")
+}
+
+model OnboardingStep {
+  id          String            @id @default(uuid(7))
+  businessId  String            @map("business_id")
+  step        OnboardingStepKey
+  completedAt DateTime?         @map("completed_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, step])
+  @@map("onboarding_steps")
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+//
+// Every money action and every settings change. Present from milestone 2 so
+// that nothing built later can forget to write to it.
+// ---------------------------------------------------------------------------
+
+enum ActorType {
+  USER
+  API_KEY
+  SYSTEM
+  WEBHOOK
+
+  @@map("actor_type")
+}
+
+model AuditLog {
+  id          String    @id @default(uuid(7))
+  businessId  String?   @map("business_id")
+  actorUserId String?   @map("actor_user_id")
+  actorType   ActorType @default(USER) @map("actor_type")
+  action      String
+  entityType  String?   @map("entity_type")
+  entityId    String?   @map("entity_id")
+  before      Json?
+  after       Json?
+  ipAddress   String?   @map("ip_address")
+  userAgent   String?   @map("user_agent")
+  requestId   String?   @map("request_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  business  Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  actorUser User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

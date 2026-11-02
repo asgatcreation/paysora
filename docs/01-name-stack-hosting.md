@@ -46,7 +46,7 @@ Read from the npm registry, 2026-10-30.
 | Area     | Choice                                      | Version                                     | Note                                            |
 | -------- | ------------------------------------------- | ------------------------------------------- | ----------------------------------------------- |
 | Monorepo | pnpm workspaces + Turborepo                 | pnpm 12.10.1 (installed), turbo **2.11.10** |                                                 |
-| Language | TypeScript                                  | **7.0.2**                                   | The native compiler. Large CI speed win.        |
+| Language | TypeScript                                  | **6.0.3**                                   | Not 7.0.2 — see the correction below.           |
 | Web      | Next.js                                     | **16.4.3**                                  | App Router.                                     |
 |          | React                                       | **19.3.1**                                  |                                                 |
 |          | Tailwind CSS                                | **4.3.3**                                   |                                                 |
@@ -65,9 +65,27 @@ Read from the npm registry, 2026-10-30.
 | Tests    | Vitest                                      | **5.0.5**                                   |                                                 |
 | E2E      | Playwright                                  | **1.64.1**                                  |                                                 |
 
+### Correction: TypeScript 6.0.3, not 7.0.2 _(tested 2026-11-02)_
+
+I originally recommended TypeScript 7.0.2, the new native compiler. Building the scaffold proved that wrong, so the stack table above has been corrected.
+
+**TypeScript 7 ships no programmatic compiler API.** Anything that imports `typescript` as a library rather than running `tsc` as a command fails against it. That is not a corner case for us — it breaks two things we depend on:
+
+- `tsup`'s declaration build, via `rollup-plugin-dts`, which errors with: _"rollup-plugin-dts requires the TypeScript compiler API. The installed typescript@7.0.2 does not provide it."_
+- `nest build`, which is a program that imports `typescript`.
+
+There is an official escape hatch, a `@typescript/typescript6` compatibility package that supplies the old API alongside TS 7. I chose not to use it. It would mean two TypeScript packages in a project that handles money, to buy a faster typecheck, and `nest build` resolves `typescript` directly so the shim would not help the API anyway.
+
+So: **TypeScript 6.0.3 everywhere**, one version, no shim. We revisit TS 7 once NestJS and tsup support it natively. The strict flags that actually catch bugs — `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and the rest — are identical either way.
+
 ### Warning: pin Prisma to 7.10.1
 
-Prisma's `latest` tag on npm currently points at **8.0.0-rc.29**, a release candidate. The last stable is **7.10.1** (npm's `prev` tag), and `@prisma/client` latest is 7.10.1. Running `pnpm add prisma` would silently pull a release candidate into a project that handles money. **We pin `prisma@7.10.1` and `@prisma/client@7.10.1` exactly.**
+Prisma's `latest` tag on npm currently points at **8.0.0-rc.29**, a release candidate. The last stable is **7.10.1** (npm's `prev` tag), and `@prisma/client` latest is 7.10.1. Running `pnpm add prisma` would silently pull a release candidate into a project that handles money. **We pin `prisma@7.10.1` and `@prisma/client@7.10.1` exactly.** The Prisma CLI itself prints "Update available 7.10.1 -> 8.0.0-rc.29" on every command, which is exactly the trap being avoided.
+
+Two further Prisma 7 changes found while scaffolding, both of which affect how we deploy:
+
+- **Connection URLs are no longer allowed in `schema.prisma`.** `url` and `directUrl` now live in `prisma.config.ts`. Our config resolves the URL from `process.env` rather than Prisma's own `env()` helper, because that helper throws on a missing variable and would make `prisma generate` fail on a machine with no database configured — code generation needs no connection.
+- **The client now requires a driver adapter.** We use `@prisma/adapter-pg` rather than `@prisma/adapter-neon` deliberately: it speaks plain Postgres over TCP, so identical code runs against local Docker Postgres in development and CI and against Neon in production, with only the connection string changing. There is no Neon-only behaviour waiting to surprise us at deploy time. Migrations use the direct, non-pooled URL; the apps use the pooled one.
 
 ### Prisma or Drizzle for the ledger?
 

@@ -1,0 +1,40 @@
+{
+  "name": "paysora",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Invoicing, payment links and recurring billing for Nigerian freelancers, agencies and SMEs, on a double-entry ledger",
+  "author": "Akanji Oluwaseun Gabriel (https://github.com/asgatcreation)",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/asgatcreation/paysora.git"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@12.10.1",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:watch": "turbo run test:watch",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,yaml,yml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,yaml,yml}\"",
+    "db:generate": "pnpm --filter @paysora/db exec prisma generate",
+    "db:migrate": "pnpm --filter @paysora/db exec prisma migrate dev",
+    "db:deploy": "pnpm --filter @paysora/db exec prisma migrate deploy",
+    "db:studio": "pnpm --filter @paysora/db exec prisma studio"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "eslint": "10.14.0",
+    "eslint-config-prettier": "10.1.8",
+    "prettier": "3.9.10",
+    "turbo": "2.11.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1"
+  }
+}

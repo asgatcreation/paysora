@@ -1,0 +1,36 @@
+{
+  "name": "@paysora/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared types, Zod schemas, money utilities and the role/permission matrix",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "fast-check": "4.10.2",
+    "tsup": "9.0.0",
+    "vitest": "5.0.5"
+  }
+}

@@ -1,0 +1,20 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10+ reads these settings here rather than from package.json.
+# Only these packages may run install scripts.
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - '@tailwindcss/oxide'
+  - prisma
+  - sharp
+  - unrs-resolver
+
+# esbuild's postinstall only matters for its legacy install path. Its platform
+# package (@esbuild/win32-x64) is installed and resolved at runtime, and builds
+# are verified working, so the script is deliberately skipped rather than
+# silenced with a blanket allow-all.
+ignoredBuiltDependencies:
+  - esbuild

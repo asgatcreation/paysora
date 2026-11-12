@@ -116,6 +116,14 @@ model TwoFactor {
   /// Recovery codes, stored hashed.
   backupCodes String @map("backup_codes")
 
+  /// Set once the user has proved they can generate a valid code, so a
+  /// half-finished enrolment cannot lock them out of their own account.
+  verified Boolean @default(false)
+
+  /// Throttling for TOTP brute force. Required by Better Auth's twoFactor plugin.
+  failedVerificationCount Int       @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until")
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])

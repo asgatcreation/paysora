@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // NestJS needs CommonJS and legacy decorator metadata: its dependency
+    // injection reads parameter types at runtime from emitDecoratorMetadata.
+    // ESM, because NestJS 12 ships ESM only — @nestjs/common, core, config
+    // and swagger cannot be require()d. Decorators and emitDecoratorMetadata
+    // work the same under ESM, so dependency injection is unaffected. The
+    // cost is that relative imports need explicit .js extensions.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "target": "ES2023",
+    "outDir": "./dist",
+    "types": ["node"],
+
+    // Nest's own decorators are not written against these two rules, and
+    // relaxing them here is preferable to scattering non-null assertions
+    // through every controller and service.
+    "strictPropertyInitialization": false,
+    "exactOptionalPropertyTypes": false
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

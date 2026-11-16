@@ -7,14 +7,19 @@ packages:
 onlyBuiltDependencies:
   - '@prisma/client'
   - '@prisma/engines'
+  - '@swc/core'
   - '@tailwindcss/oxide'
   - prisma
   - sharp
   - unrs-resolver
 
-# esbuild's postinstall only matters for its legacy install path. Its platform
-# package (@esbuild/win32-x64) is installed and resolved at runtime, and builds
-# are verified working, so the script is deliberately skipped rather than
-# silenced with a blanket allow-all.
+# Scripts we deliberately skip rather than silencing with a blanket allow-all:
+#
+#   esbuild      — its postinstall only matters for the legacy install path.
+#                  The platform package (@esbuild/win32-x64) is installed and
+#                  resolved at runtime, and builds are verified working.
+#   @scarf/scarf — analytics. Its install script reports the install to a
+#                  third party. Nothing depends on it running.
 ignoredBuiltDependencies:
   - esbuild
+  - '@scarf/scarf'

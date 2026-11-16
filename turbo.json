@@ -20,7 +20,13 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "outputs": ["coverage/**"]
+      "outputs": []
+    },
+    "@paysora/api#test": {
+      "dependsOn": ["^build"],
+      "outputs": [],
+      "env": ["TEST_DATABASE_URL", "DATABASE_URL", "BETTER_AUTH_SECRET"],
+      "cache": false
     },
     "test:watch": {
       "cache": false,

@@ -8,5 +8,5 @@
     // under dist/src and the start script cannot find dist/main.js.
     "rootDir": "./src"
   },
-  "exclude": ["node_modules", "dist", "test", "**/*.test.ts", "**/*.spec.ts"]
+  "exclude": ["node_modules", "dist", "test", "vitest.config.ts", "**/*.test.ts", "**/*.spec.ts"]
 }

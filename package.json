@@ -26,7 +26,8 @@
     "db:generate": "pnpm --filter @paysora/db exec prisma generate",
     "db:migrate": "pnpm --filter @paysora/db exec prisma migrate dev",
     "db:deploy": "pnpm --filter @paysora/db exec prisma migrate deploy",
-    "db:studio": "pnpm --filter @paysora/db exec prisma studio"
+    "db:studio": "pnpm --filter @paysora/db exec prisma studio",
+    "test:db": "node scripts/setup-test-db.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

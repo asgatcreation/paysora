@@ -1,0 +1,286 @@
+import 'reflect-metadata';
+
+import type { INestApplication } from '@nestjs/common';
+import type { Server } from 'node:http';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import type { Role } from '@paysora/shared';
+import { randomUUID } from 'node:crypto';
+
+import { AppModule } from '../src/app.module.js';
+import { AUTH } from '../src/auth/auth.types.js';
+import { configureApp } from '../src/bootstrap.js';
+import { MailService } from '../src/mail/mail.service.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+
+/**
+ * Integration test harness.
+ *
+ * These tests boot the real application module against a real Postgres: real
+ * guards, real Prisma, real transactions, real audit writes. Two things are
+ * substituted:
+ *
+ *   Better Auth — replaced by a stub that maps the `x-test-session` header to a
+ *     *real* session row in the database. Better Auth's own sign-in flow is the
+ *     library's responsibility and is exercised separately through the browser;
+ *     what these tests are for is Paysora's authorisation, which begins the
+ *     moment a session exists. The stub returns only what the real one does,
+ *     and in particular it does NOT return activeBusinessId, so SessionGuard
+ *     still has to read that from our session row as it does in production.
+ *
+ *   Email — captured in memory so an invitation test can assert on what would
+ *     have been sent without reaching Brevo.
+ *
+ * Everything else, including every permission decision, runs for real.
+ */
+
+export interface SentMail {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+class CapturingMailService {
+  readonly sent: SentMail[] = [];
+
+  send(message: { to: string; subject: string; text: string }): Promise<void> {
+    this.sent.push({ to: message.to, subject: message.subject, text: message.text });
+    return Promise.resolve();
+  }
+}
+
+/** A signed-in person: a user row, a session row, and the header that proves it. */
+export interface TestActor {
+  userId: string;
+  sessionId: string;
+  email: string;
+  name: string;
+  /** Spread into a supertest `.set()` call to make the request as this person. */
+  headers: Record<string, string>;
+}
+
+export interface Harness {
+  app: INestApplication;
+  /**
+   * The HTTP server, to hand to supertest. Resolved once here so the test
+   * files do not each have to reach through the application object.
+   */
+  server: Server;
+  prisma: PrismaService;
+  mail: CapturingMailService;
+  /** Creates a user with a live session. */
+  signIn(name: string): Promise<TestActor>;
+  /** Adds an existing user to a business with the given role. */
+  addMember(businessId: string, actor: TestActor, role: Role): Promise<string>;
+  /** Points a session at a workspace without going through the endpoint. */
+  setActive(actor: TestActor, businessId: string | null): Promise<void>;
+  close(): Promise<void>;
+}
+
+export async function startHarness(): Promise<Harness> {
+  const prismaUrl = process.env['TEST_DATABASE_URL'];
+  if (!prismaUrl) {
+    throw new Error(
+      'TEST_DATABASE_URL is not set. These tests create and delete rows, so they ' +
+        'need a database of their own. vitest.config.ts supplies a local default.',
+    );
+  }
+
+  // These tests delete rows. Pointing them at a database whose name does not
+  // end in _test is almost certainly a mistake, and the mistake would be
+  // someone's development data, so refuse rather than guess.
+  const databaseName = new URL(prismaUrl).pathname.replace(/^\//, '');
+  if (!databaseName.endsWith('_test')) {
+    throw new Error(
+      `Refusing to run the integration tests against "${databaseName}": the ` +
+        'database name must end in _test. Prepare one with: pnpm test:db',
+    );
+  }
+
+  // The API reads DATABASE_URL. process.env wins over the .env file, so this
+  // keeps the suite off the development database.
+  process.env['DATABASE_URL'] = prismaUrl;
+  process.env['NODE_ENV'] = 'test';
+  process.env['BETTER_AUTH_SECRET'] ??= 'test-secret-at-least-thirty-two-characters-long';
+
+  const sessions = new Map<string, { userId: string; sessionId: string }>();
+
+  const authStub = {
+    api: {
+      getSession({ headers }: { headers: Headers }) {
+        const key = headers.get('x-test-session');
+        const found = key === null ? undefined : sessions.get(key);
+        if (!found) return Promise.resolve(null);
+        return prisma.client.user
+          .findUniqueOrThrow({ where: { id: found.userId } })
+          .then((user) => ({
+            // Deliberately the same shape Better Auth returns, and no more.
+            user: {
+              id: user.id,
+              email: user.email,
+              name: user.name,
+              emailVerified: user.emailVerified,
+              twoFactorEnabled: user.twoFactorEnabled,
+            },
+            session: { id: found.sessionId, userId: user.id },
+          }));
+      },
+    },
+    handler: () => new Response(null, { status: 404 }),
+  };
+
+  const mail = new CapturingMailService();
+
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(AUTH)
+    .useValue(authStub)
+    .overrideProvider(MailService)
+    .useValue(mail)
+    .compile();
+
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
+    bodyParser: false,
+    logger: false,
+  });
+  await configureApp(app, { webUrl: 'http://localhost:3100', isProduction: false });
+  await app.init();
+
+  const prisma = app.get(PrismaService);
+
+  async function signIn(name: string): Promise<TestActor> {
+    const token = randomUUID();
+    const email = `${token}@paysora.test`;
+    // User and Session ids are generated by Better Auth in production, so the
+    // schema leaves them without a default; the harness supplies its own.
+    const user = await prisma.client.user.create({
+      data: { id: randomUUID(), name, email, emailVerified: true },
+    });
+    const session = await prisma.client.session.create({
+      data: {
+        id: randomUUID(),
+        userId: user.id,
+        token,
+        expiresAt: new Date(Date.now() + 1000 * 60 * 60),
+      },
+    });
+    sessions.set(token, { userId: user.id, sessionId: session.id });
+    return {
+      userId: user.id,
+      sessionId: session.id,
+      email,
+      name,
+      headers: { 'x-test-session': token },
+    };
+  }
+
+  async function addMember(businessId: string, actor: TestActor, role: Role): Promise<string> {
+    const membership = await prisma.client.membership.create({
+      data: { businessId, userId: actor.userId, role },
+    });
+    return membership.id;
+  }
+
+  async function setActive(actor: TestActor, businessId: string | null): Promise<void> {
+    await prisma.client.session.update({
+      where: { id: actor.sessionId },
+      data: { activeBusinessId: businessId },
+    });
+  }
+
+  return {
+    app,
+    server: app.getHttpServer(),
+    prisma,
+    mail,
+    signIn,
+    addMember,
+    setActive,
+    async close() {
+      await app.close();
+    },
+  };
+}
+
+/**
+ * Removes the rows a test file created. Scoped to the users and businesses the
+ * test made, so a stray run cannot empty a database someone else is using.
+ */
+export async function cleanUp(
+  prisma: PrismaService,
+  ids: { userIds: string[]; businessIds: string[] },
+): Promise<void> {
+  const { userIds, businessIds } = ids;
+  if (businessIds.length > 0) {
+    await prisma.client.auditLog.deleteMany({ where: { businessId: { in: businessIds } } });
+    await prisma.client.invitation.deleteMany({ where: { businessId: { in: businessIds } } });
+    await prisma.client.onboardingStep.deleteMany({ where: { businessId: { in: businessIds } } });
+    await prisma.client.membership.deleteMany({ where: { businessId: { in: businessIds } } });
+  }
+  if (userIds.length > 0) {
+    await prisma.client.session.deleteMany({ where: { userId: { in: userIds } } });
+    await prisma.client.membership.deleteMany({ where: { userId: { in: userIds } } });
+  }
+  if (businessIds.length > 0) {
+    await prisma.client.business.deleteMany({ where: { id: { in: businessIds } } });
+  }
+  if (userIds.length > 0) {
+    await prisma.client.user.deleteMany({ where: { id: { in: userIds } } });
+  }
+}
+
+/**
+ * supertest types `response.body` as `any`, which would spread untyped values
+ * through every assertion. This is the single place that narrowing happens,
+ * so the tests themselves stay type-checked.
+ */
+export function json<T>(response: { body: unknown }): T {
+  return response.body as T;
+}
+
+export interface BusinessRow {
+  id: string;
+  name: string;
+  slug: string;
+  type: string;
+  defaultCurrency: string;
+  vatRateBp: number;
+  defaultPaymentTermsDays: number;
+  invoiceNumberFormat: string;
+  brandColor: string | null;
+  tin: string | null;
+  phone: string | null;
+  vatRegistered: boolean;
+  onboardingSteps?: { step: string }[];
+}
+
+export interface BusinessSummary {
+  id: string;
+  name: string;
+  slug: string;
+  role: Role;
+}
+
+export interface CurrentBusinessResponse {
+  business: { id: string; slug: string; name: string; role: Role } | null;
+}
+
+export interface MembershipRow {
+  id: string;
+  role: Role;
+}
+
+export interface InvitationRow {
+  id: string;
+  email: string;
+  role: Role;
+}
+
+export interface MembersResponse {
+  members: MembershipRow[];
+  invitations: InvitationRow[];
+}
+
+export interface ErrorResponse {
+  statusCode: number;
+  message: string;
+}

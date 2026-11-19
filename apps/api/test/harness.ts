@@ -78,30 +78,8 @@ export interface Harness {
 }
 
 export async function startHarness(): Promise<Harness> {
-  const prismaUrl = process.env['TEST_DATABASE_URL'];
-  if (!prismaUrl) {
-    throw new Error(
-      'TEST_DATABASE_URL is not set. These tests create and delete rows, so they ' +
-        'need a database of their own. vitest.config.ts supplies a local default.',
-    );
-  }
-
-  // These tests delete rows. Pointing them at a database whose name does not
-  // end in _test is almost certainly a mistake, and the mistake would be
-  // someone's development data, so refuse rather than guess.
-  const databaseName = new URL(prismaUrl).pathname.replace(/^\//, '');
-  if (!databaseName.endsWith('_test')) {
-    throw new Error(
-      `Refusing to run the integration tests against "${databaseName}": the ` +
-        'database name must end in _test. Prepare one with: pnpm test:db',
-    );
-  }
-
-  // The API reads DATABASE_URL. process.env wins over the .env file, so this
-  // keeps the suite off the development database.
-  process.env['DATABASE_URL'] = prismaUrl;
-  process.env['NODE_ENV'] = 'test';
-  process.env['BETTER_AUTH_SECRET'] ??= 'test-secret-at-least-thirty-two-characters-long';
+  // The database this suite may write to is chosen in test/setup-env.ts,
+  // which runs before AppModule is imported and the configuration is read.
 
   const sessions = new Map<string, { userId: string; sessionId: string }>();
 
@@ -146,6 +124,24 @@ export async function startHarness(): Promise<Harness> {
   await app.init();
 
   const prisma = app.get(PrismaService);
+
+  // Checking the variable we set is not enough: it proves our intention, not
+  // the application's behaviour. Configuration passes through @nestjs/config
+  // on the way to Prisma, and it once overrode this from a developer's .env,
+  // pointing a suite that deletes rows at their own database. So ask the live
+  // connection what it is actually attached to, and refuse to run otherwise.
+  const [connected] = await prisma.client.$queryRaw<
+    { current_database: string }[]
+  >`SELECT current_database()`;
+  const connectedTo = connected?.current_database ?? '(unknown)';
+  if (!connectedTo.endsWith('_test')) {
+    await app.close();
+    throw new Error(
+      `The application connected to "${connectedTo}", not a _test database. ` +
+        'Refusing to run: these tests delete rows. Check NODE_ENV=test is set ' +
+        'and that nothing is overriding DATABASE_URL.',
+    );
+  }
 
   async function signIn(name: string): Promise<TestActor> {
     const token = randomUUID();

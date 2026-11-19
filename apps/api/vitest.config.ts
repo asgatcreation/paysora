@@ -22,6 +22,8 @@ export default defineConfig({
   ],
   test: {
     include: ['test/**/*.test.ts'],
+    // Points the suite at its own database before AppModule is imported.
+    setupFiles: ['./test/setup-env.ts'],
     env: {
       // The integration tests need a database of their own. This default
       // matches docker-compose.yml; CI sets TEST_DATABASE_URL instead. The

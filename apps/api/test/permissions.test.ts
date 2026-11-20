@@ -149,6 +149,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // startHarness may have refused to run, leaving h unset; without this the
+  // cleanup throws over the top of the real reason.
+  if (!h) return;
   await cleanUp(h.prisma, { userIds, businessIds });
   await h.close();
 });

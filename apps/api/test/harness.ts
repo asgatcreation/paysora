@@ -77,6 +77,21 @@ export interface Harness {
   close(): Promise<void>;
 }
 
+/**
+ * The host, port and database name of a connection string, for an error
+ * message. Never the credentials: the password lives in this URL, and an
+ * error ends up in terminals and CI logs.
+ */
+function describeHost(url: string | undefined): string {
+  if (!url) return '(no DATABASE_URL set)';
+  try {
+    const { hostname, port, pathname } = new URL(url);
+    return `${hostname}:${port || '5432'}${pathname}`;
+  } catch {
+    return '(unparseable DATABASE_URL)';
+  }
+}
+
 export async function startHarness(): Promise<Harness> {
   // The database this suite may write to is chosen in test/setup-env.ts,
   // which runs before AppModule is imported and the configuration is read.
@@ -130,10 +145,22 @@ export async function startHarness(): Promise<Harness> {
   // on the way to Prisma, and it once overrode this from a developer's .env,
   // pointing a suite that deletes rows at their own database. So ask the live
   // connection what it is actually attached to, and refuse to run otherwise.
-  const [connected] = await prisma.client.$queryRaw<
-    { current_database: string }[]
-  >`SELECT current_database()`;
-  const connectedTo = connected?.current_database ?? '(unknown)';
+  let connectedTo: string;
+  try {
+    const [connected] = await prisma.client.$queryRaw<
+      { current_database: string }[]
+    >`SELECT current_database()`;
+    connectedTo = connected?.current_database ?? '(unknown)';
+  } catch (cause) {
+    // Almost always the test database simply is not up. Say so, rather than
+    // leaving a developer to read a raw Prisma connection error.
+    await app.close();
+    throw new Error(
+      `Could not reach the test database at ${describeHost(process.env.DATABASE_URL)}. ` +
+        'Start it with "docker compose up -d postgres" and try again.',
+      { cause },
+    );
+  }
   if (!connectedTo.endsWith('_test')) {
     await app.close();
     throw new Error(

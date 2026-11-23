@@ -34,6 +34,7 @@
     "@swc/core": "1.16.22",
     "@types/express": "5.0.6",
     "@types/supertest": "7.2.1",
+    "fast-check": "4.10.2",
     "supertest": "7.3.1",
     "unplugin-swc": "2.0.0",
     "vitest": "5.0.5"

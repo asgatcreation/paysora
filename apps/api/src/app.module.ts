@@ -6,6 +6,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BusinessesModule } from './businesses/businesses.module.js';
 import { HealthModule } from './health/health.module.js';
+import { LedgerModule } from './ledger/ledger.module.js';
 import { MailModule } from './mail/mail.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { validateEnv } from './config/env.js';
@@ -35,6 +36,7 @@ import { validateEnv } from './config/env.js';
     AuthModule,
     HealthModule,
     BusinessesModule,
+    LedgerModule,
   ],
 })
 export class AppModule {}

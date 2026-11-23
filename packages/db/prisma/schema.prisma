@@ -214,6 +214,8 @@ model Business {
   onboardingSteps  OnboardingStep[]
   auditLogs        AuditLog[]
   activeInSessions Session[]
+  ledgerAccounts   LedgerAccount[]
+  journalEntries   JournalEntry[]
 
   @@index([deletedAt])
   @@map("businesses")
@@ -316,4 +318,147 @@ model AuditLog {
   @@index([actorUserId, createdAt])
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Ledger
+//
+// Double-entry, append-only. Every money event in Paysora becomes a balanced
+// journal entry, and all balances and reports derive from these three tables
+// rather than from any running total kept elsewhere.
+//
+// The rules that actually matter are enforced in Postgres, not here, because
+// a constraint in application code is a convention and a constraint in the
+// database is a fact. See the migration for:
+//   - CHECK (amount > 0)            direction carries the sign
+//   - a deferred constraint trigger  debits == credits per currency, at COMMIT
+//   - BEFORE UPDATE OR DELETE        both tables reject mutation outright
+//
+// Corrections are reversing entries (reversesEntryId), never edits. The
+// mistake stays visible; that is the point. See docs/03-ledger-design.md.
+// ---------------------------------------------------------------------------
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+
+  @@map("ledger_account_type")
+}
+
+/// Which direction increases the account. Assets and expenses are debit
+/// accounts; liabilities, equity and income are credit accounts.
+enum NormalBalance {
+  DEBIT
+  CREDIT
+
+  @@map("normal_balance")
+}
+
+enum JournalDirection {
+  DEBIT
+  CREDIT
+
+  @@map("journal_direction")
+}
+
+/// The kind of business event that caused an entry. Every entry names its
+/// cause, so no number in the books is unexplained.
+enum JournalSourceType {
+  INVOICE
+  PAYMENT
+  REFUND
+  CREDIT_NOTE
+  SETTLEMENT
+  WRITE_OFF
+  ADJUSTMENT
+  OPENING_BALANCE
+  FX_REVALUATION
+
+  @@map("journal_source_type")
+}
+
+model LedgerAccount {
+  id         String @id @default(uuid(7))
+  businessId String @map("business_id")
+  /// Stable four-digit code from the chart of accounts, e.g. 1200.
+  code       String
+  name       String
+  type       LedgerAccountType
+  normalBalance NormalBalance @map("normal_balance")
+  parentId      String?       @map("parent_id")
+  /// Set on Provider Clearing sub-accounts, one per provider connection.
+  /// The provider_connections table arrives in milestone 4; until then this
+  /// is an unconstrained column rather than a dangling foreign key.
+  providerConnectionId String? @map("provider_connection_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  business Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  parent   LedgerAccount?  @relation("LedgerAccountTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children LedgerAccount[] @relation("LedgerAccountTree")
+  lines    JournalLine[]
+
+  @@unique([businessId, code])
+  @@index([businessId, type])
+  @@map("ledger_accounts")
+}
+
+model JournalEntry {
+  id         String @id @default(uuid(7))
+  businessId String @map("business_id")
+  /// Human-facing sequence, unique per business: J-1, J-2, ...
+  entryNumber Int    @map("entry_number")
+  description String
+  /// When the event happened in the real world, which is not always when it
+  /// was recorded. Reports use this.
+  occurredAt DateTime @map("occurred_at")
+  sourceType JournalSourceType @map("source_type")
+  sourceId   String            @map("source_id")
+  /// Derived from the cause, e.g. payment:{id}:captured. Unique per business,
+  /// so replaying the same webhook twenty times yields one entry.
+  idempotencyKey String  @map("idempotency_key")
+  reversesEntryId String? @map("reverses_entry_id")
+  /// Null for entries posted by the system rather than a person. Not a
+  /// foreign key: an entry outlives the user who caused it.
+  createdBy String?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  business   Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  reverses   JournalEntry? @relation("JournalReversal", fields: [reversesEntryId], references: [id], onDelete: Restrict)
+  reversedBy JournalEntry[] @relation("JournalReversal")
+  lines      JournalLine[]
+
+  @@unique([businessId, idempotencyKey])
+  @@unique([businessId, entryNumber])
+  @@index([businessId, occurredAt])
+  @@index([sourceType, sourceId])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id        String           @id @default(uuid(7))
+  entryId   String           @map("entry_id")
+  accountId String           @map("account_id")
+  direction JournalDirection
+  /// Integer minor units: kobo for NGN, cents for USD. Always positive;
+  /// CHECK (amount > 0) in the migration. No floats, anywhere, ever.
+  amount    BigInt
+  currency  String
+  /// Denormalised on purpose: "income by client" and receivables ageing
+  /// become single-table aggregations instead of five joins.
+  clientId  String? @map("client_id")
+  invoiceId String? @map("invoice_id")
+  position  Int
+
+  entry   JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([entryId, position])
+  @@index([accountId, currency])
+  @@index([invoiceId])
+  @@index([clientId])
+  @@map("journal_lines")
 }

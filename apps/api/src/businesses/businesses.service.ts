@@ -9,6 +9,7 @@ import type { CreateBusinessInput, InviteMemberInput, UpdateBusinessInput } from
 import { randomBytes, createHash } from 'node:crypto';
 
 import { AuditService } from '../audit/audit.service.js';
+import { seedChartOfAccounts } from '../ledger/chart-of-accounts.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const INVITATION_LIFETIME_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
@@ -51,8 +52,9 @@ export class BusinessesService {
 
   /**
    * Creates a workspace and makes the creator its OWNER, in one transaction
-   * along with the onboarding checklist and the audit record. A business with
-   * no owner, or an owner with no audit trail, must not be possible.
+   * along with the chart of accounts, the onboarding checklist and the audit
+   * record. A business with no owner, no audit trail, or no ledger to post
+   * into must not be possible.
    */
   async create(userId: string, input: CreateBusinessInput) {
     return this.prisma.client.$transaction(async (tx) => {
@@ -81,6 +83,10 @@ export class BusinessesService {
           },
         },
       });
+
+      // Inside the same transaction: a workspace whose books do not exist
+      // yet is a workspace the first invoice cannot post against.
+      await seedChartOfAccounts(tx, business.id);
 
       await this.audit.record(
         {

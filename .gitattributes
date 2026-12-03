@@ -1,0 +1,28 @@
+# Line endings are LF everywhere, including in the working tree on Windows.
+#
+# Prettier is configured with endOfLine: "lf", so a file checked out with CRLF
+# fails `pnpm format:check` locally while passing in CI on Linux — a difference
+# that wastes an afternoon the first time it happens. Normalising here means
+# the file on disk matches the file in the commit matches the file CI reads.
+* text=auto eol=lf
+
+# Binary files, so Git never tries to translate them.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+
+# Applied migrations must never change, not even by one byte. Prisma records a
+# checksum of each file in _prisma_migrations and refuses to deploy when a
+# migration it has already applied no longer matches, so normalising the line
+# endings of these would break every existing database — development, test and
+# eventually production. Left exactly as they were written.
+packages/db/prisma/migrations/** -text
+
+# Generated and not worth reviewing line by line in a pull request.
+pnpm-lock.yaml linguist-generated=true -diff

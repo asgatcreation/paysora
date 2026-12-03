@@ -4,7 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ACCOUNT } from '../src/ledger/chart-of-accounts.js';
 import { LedgerService, type PostingLine } from '../src/ledger/ledger.service.js';
-import { cleanUp, json, startHarness, type BusinessRow, type Harness, type TestActor } from './harness.js';
+import {
+  cleanUp,
+  json,
+  startHarness,
+  type BusinessRow,
+  type Harness,
+  type TestActor,
+} from './harness.js';
 
 /**
  * The ledger, against a real Postgres.
@@ -87,8 +94,18 @@ function linesFor(item: LedgerEvent): PostingLine[] {
       // remainder from unbalancing the entry.
       const vat = Math.floor((item.net * 750) / 10_000);
       return [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: BigInt(item.net + vat), currency: 'NGN' },
-        { account: ACCOUNT.revenue, direction: 'CREDIT', amount: BigInt(item.net), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: BigInt(item.net + vat),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.revenue,
+          direction: 'CREDIT',
+          amount: BigInt(item.net),
+          currency: 'NGN',
+        },
         // On a tiny invoice 7.5% floors to zero, and a zero-amount line is
         // rejected by CHECK (amount > 0). The property test found this; the
         // rule is that a line worth nothing is not posted at all, rather
@@ -111,7 +128,12 @@ function linesFor(item: LedgerEvent): PostingLine[] {
       const fee = Math.min(item.fee, Math.max(item.amount - 1, 0));
       const net = item.amount - fee;
       return [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: BigInt(net), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: BigInt(net),
+          currency: 'NGN',
+        },
         ...(fee > 0
           ? [
               {
@@ -122,34 +144,89 @@ function linesFor(item: LedgerEvent): PostingLine[] {
               },
             ]
           : []),
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: BigInt(item.amount), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
       ];
     }
     case 'overpayment':
       return [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: BigInt(item.amount + item.excess), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: BigInt(item.amount), currency: 'NGN' },
-        { account: ACCOUNT.customerCredits, direction: 'CREDIT', amount: BigInt(item.excess), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: BigInt(item.amount + item.excess),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.customerCredits,
+          direction: 'CREDIT',
+          amount: BigInt(item.excess),
+          currency: 'NGN',
+        },
       ];
     case 'refund':
       return [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: BigInt(item.amount), currency: 'NGN' },
-        { account: ACCOUNT.providerClearing, direction: 'CREDIT', amount: BigInt(item.amount), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'CREDIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
       ];
     case 'writeOff':
       return [
-        { account: ACCOUNT.badDebt, direction: 'DEBIT', amount: BigInt(item.amount), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: BigInt(item.amount), currency: 'NGN' },
+        {
+          account: ACCOUNT.badDebt,
+          direction: 'DEBIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
       ];
     case 'settlement':
       return [
         { account: ACCOUNT.bank, direction: 'DEBIT', amount: BigInt(item.amount), currency: 'NGN' },
-        { account: ACCOUNT.providerClearing, direction: 'CREDIT', amount: BigInt(item.amount), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'CREDIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
       ];
     case 'wht':
       return [
-        { account: ACCOUNT.whtReceivable, direction: 'DEBIT', amount: BigInt(item.amount), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: BigInt(item.amount), currency: 'NGN' },
+        {
+          account: ACCOUNT.whtReceivable,
+          direction: 'DEBIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: BigInt(item.amount),
+          currency: 'NGN',
+        },
       ];
   }
 }
@@ -212,7 +289,12 @@ describe('example A - simple invoice paid by card', () => {
       sourceId: 'inv-a',
       idempotencyKey: key('a1'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: kobo(250_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'CREDIT', amount: kobo(18_750), currency: 'NGN' },
       ],
@@ -228,9 +310,19 @@ describe('example A - simple invoice paid by card', () => {
       sourceId: 'pay-a',
       idempotencyKey: key('a2'),
       lines: [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(266_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: kobo(266_750),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.providerFees, direction: 'DEBIT', amount: kobo(2_000), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -246,7 +338,12 @@ describe('example A - simple invoice paid by card', () => {
       idempotencyKey: key('a3'),
       lines: [
         { account: ACCOUNT.bank, direction: 'DEBIT', amount: kobo(266_750), currency: 'NGN' },
-        { account: ACCOUNT.providerClearing, direction: 'CREDIT', amount: kobo(266_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'CREDIT',
+          amount: kobo(266_750),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -273,7 +370,12 @@ describe('example B - B2B invoice with withholding tax', () => {
       sourceId: 'inv-b',
       idempotencyKey: key('b1'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: kobo(250_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'CREDIT', amount: kobo(18_750), currency: 'NGN' },
       ],
@@ -287,9 +389,19 @@ describe('example B - B2B invoice with withholding tax', () => {
       sourceId: 'pay-b',
       idempotencyKey: key('b2'),
       lines: [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(254_250), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: kobo(254_250),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.providerFees, direction: 'DEBIT', amount: kobo(2_000), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(256_250), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(256_250),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -301,8 +413,18 @@ describe('example B - B2B invoice with withholding tax', () => {
       sourceId: 'wht-b',
       idempotencyKey: key('b3'),
       lines: [
-        { account: ACCOUNT.whtReceivable, direction: 'DEBIT', amount: kobo(12_500), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(12_500), currency: 'NGN' },
+        {
+          account: ACCOUNT.whtReceivable,
+          direction: 'DEBIT',
+          amount: kobo(12_500),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(12_500),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -325,7 +447,12 @@ describe('example C - overpayment', () => {
       sourceId: 'inv-c',
       idempotencyKey: key('c1'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(107_500), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(107_500),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: kobo(100_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'CREDIT', amount: kobo(7_500), currency: 'NGN' },
       ],
@@ -338,10 +465,25 @@ describe('example C - overpayment', () => {
       sourceId: 'pay-c',
       idempotencyKey: key('c2'),
       lines: [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(108_000), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: kobo(108_000),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.providerFees, direction: 'DEBIT', amount: kobo(2_000), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(107_500), currency: 'NGN' },
-        { account: ACCOUNT.customerCredits, direction: 'CREDIT', amount: kobo(2_500), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(107_500),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.customerCredits,
+          direction: 'CREDIT',
+          amount: kobo(2_500),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -362,7 +504,12 @@ describe('example D - underpayment', () => {
       sourceId: 'inv-d',
       idempotencyKey: key('d1'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(107_500), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(107_500),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: kobo(100_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'CREDIT', amount: kobo(7_500), currency: 'NGN' },
       ],
@@ -376,9 +523,19 @@ describe('example D - underpayment', () => {
       sourceId: 'pay-d',
       idempotencyKey: key('d2'),
       lines: [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(49_150), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: kobo(49_150),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.providerFees, direction: 'DEBIT', amount: kobo(850), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(50_000), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(50_000),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -398,7 +555,12 @@ describe('example E - credit note and refund', () => {
       sourceId: 'inv-e',
       idempotencyKey: key('e0a'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: kobo(250_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'CREDIT', amount: kobo(18_750), currency: 'NGN' },
       ],
@@ -410,9 +572,19 @@ describe('example E - credit note and refund', () => {
       sourceId: 'pay-e',
       idempotencyKey: key('e0b'),
       lines: [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(266_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: kobo(266_750),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.providerFees, direction: 'DEBIT', amount: kobo(2_000), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -426,7 +598,12 @@ describe('example E - credit note and refund', () => {
       lines: [
         { account: ACCOUNT.revenue, direction: 'DEBIT', amount: kobo(50_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'DEBIT', amount: kobo(3_750), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(53_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(53_750),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -441,8 +618,18 @@ describe('example E - credit note and refund', () => {
       sourceId: 'ref-e',
       idempotencyKey: key('e2'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(53_750), currency: 'NGN' },
-        { account: ACCOUNT.providerClearing, direction: 'CREDIT', amount: kobo(53_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(53_750),
+          currency: 'NGN',
+        },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'CREDIT',
+          amount: kobo(53_750),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -465,7 +652,12 @@ describe('example F - write-off', () => {
       sourceId: 'inv-f',
       idempotencyKey: key('f1'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(107_500), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(107_500),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: kobo(100_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'CREDIT', amount: kobo(7_500), currency: 'NGN' },
       ],
@@ -479,7 +671,12 @@ describe('example F - write-off', () => {
       idempotencyKey: key('f2'),
       lines: [
         { account: ACCOUNT.badDebt, direction: 'DEBIT', amount: kobo(107_500), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(107_500), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(107_500),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -502,9 +699,19 @@ describe('example G - correcting a mistake', () => {
       sourceId: 'pay-g',
       idempotencyKey: key('g1'),
       lines: [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(268_550), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: kobo(268_550),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.providerFees, direction: 'DEBIT', amount: kobo(200), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -518,9 +725,19 @@ describe('example G - correcting a mistake', () => {
       sourceId: 'pay-g',
       idempotencyKey: key('g2'),
       lines: [
-        { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(266_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.providerClearing,
+          direction: 'DEBIT',
+          amount: kobo(266_750),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.providerFees, direction: 'DEBIT', amount: kobo(2_000), currency: 'NGN' },
-        { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'CREDIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
       ],
     });
 
@@ -574,7 +791,12 @@ describe('example H - foreign currency', () => {
       sourceId: 'inv-h',
       idempotencyKey: key('h1'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: 100_000n, currency: 'USD' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: 100_000n,
+          currency: 'USD',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: 100_000n, currency: 'USD' },
       ],
     });
@@ -663,9 +885,7 @@ describe('invariant 5 - the ledger is append-only', () => {
     });
 
     await expect(
-      h.prisma.client.$executeRawUnsafe(
-        `DELETE FROM journal_lines WHERE entry_id = '${entry.id}'`,
-      ),
+      h.prisma.client.$executeRawUnsafe(`DELETE FROM journal_lines WHERE entry_id = '${entry.id}'`),
     ).rejects.toThrow(/append-only/);
   });
 
@@ -726,8 +946,18 @@ describe('invariant 6 - idempotency', () => {
     const idempotencyKey = key('replay');
 
     const lines: PostingLine[] = [
-      { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(50_000), currency: 'NGN' },
-      { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(50_000), currency: 'NGN' },
+      {
+        account: ACCOUNT.providerClearing,
+        direction: 'DEBIT',
+        amount: kobo(50_000),
+        currency: 'NGN',
+      },
+      {
+        account: ACCOUNT.accountsReceivable,
+        direction: 'CREDIT',
+        amount: kobo(50_000),
+        currency: 'NGN',
+      },
     ];
 
     const results = [];
@@ -763,8 +993,18 @@ describe('invariant 6 - idempotency', () => {
         sourceId: 'pay-concurrent',
         idempotencyKey,
         lines: [
-          { account: ACCOUNT.providerClearing, direction: 'DEBIT', amount: kobo(25_000), currency: 'NGN' },
-          { account: ACCOUNT.accountsReceivable, direction: 'CREDIT', amount: kobo(25_000), currency: 'NGN' },
+          {
+            account: ACCOUNT.providerClearing,
+            direction: 'DEBIT',
+            amount: kobo(25_000),
+            currency: 'NGN',
+          },
+          {
+            account: ACCOUNT.accountsReceivable,
+            direction: 'CREDIT',
+            amount: kobo(25_000),
+            currency: 'NGN',
+          },
         ],
       });
 
@@ -819,7 +1059,12 @@ describe('balances', () => {
       sourceId: 'inv-v',
       idempotencyKey: key('view'),
       lines: [
-        { account: ACCOUNT.accountsReceivable, direction: 'DEBIT', amount: kobo(268_750), currency: 'NGN' },
+        {
+          account: ACCOUNT.accountsReceivable,
+          direction: 'DEBIT',
+          amount: kobo(268_750),
+          currency: 'NGN',
+        },
         { account: ACCOUNT.revenue, direction: 'CREDIT', amount: kobo(250_000), currency: 'NGN' },
         { account: ACCOUNT.vatPayable, direction: 'CREDIT', amount: kobo(18_750), currency: 'NGN' },
       ],
@@ -849,64 +1094,93 @@ describe('invariants under random event sequences', () => {
 
     /** The event kinds a real invoice lifecycle produces. */
     const event: fc.Arbitrary<LedgerEvent> = fc.oneof(
-      fc.record({ kind: fc.constant('invoice' as const), net: fc.integer({ min: 1, max: 5_000_000 }) }),
-      fc.record({ kind: fc.constant('payment' as const), amount: fc.integer({ min: 1, max: 5_000_000 }), fee: fc.integer({ min: 0, max: 200_000 }) }),
-      fc.record({ kind: fc.constant('overpayment' as const), amount: fc.integer({ min: 2, max: 5_000_000 }), excess: fc.integer({ min: 1, max: 100_000 }) }),
-      fc.record({ kind: fc.constant('refund' as const), amount: fc.integer({ min: 1, max: 1_000_000 }) }),
-      fc.record({ kind: fc.constant('writeOff' as const), amount: fc.integer({ min: 1, max: 1_000_000 }) }),
-      fc.record({ kind: fc.constant('settlement' as const), amount: fc.integer({ min: 1, max: 5_000_000 }) }),
-      fc.record({ kind: fc.constant('wht' as const), amount: fc.integer({ min: 1, max: 500_000 }) }),
+      fc.record({
+        kind: fc.constant('invoice' as const),
+        net: fc.integer({ min: 1, max: 5_000_000 }),
+      }),
+      fc.record({
+        kind: fc.constant('payment' as const),
+        amount: fc.integer({ min: 1, max: 5_000_000 }),
+        fee: fc.integer({ min: 0, max: 200_000 }),
+      }),
+      fc.record({
+        kind: fc.constant('overpayment' as const),
+        amount: fc.integer({ min: 2, max: 5_000_000 }),
+        excess: fc.integer({ min: 1, max: 100_000 }),
+      }),
+      fc.record({
+        kind: fc.constant('refund' as const),
+        amount: fc.integer({ min: 1, max: 1_000_000 }),
+      }),
+      fc.record({
+        kind: fc.constant('writeOff' as const),
+        amount: fc.integer({ min: 1, max: 1_000_000 }),
+      }),
+      fc.record({
+        kind: fc.constant('settlement' as const),
+        amount: fc.integer({ min: 1, max: 5_000_000 }),
+      }),
+      fc.record({
+        kind: fc.constant('wht' as const),
+        amount: fc.integer({ min: 1, max: 500_000 }),
+      }),
     );
 
     let sequence = 0;
 
     await fc.assert(
-      fc.asyncProperty(fc.array(event, { minLength: 1, maxLength: 12 }), async (events: LedgerEvent[]) => {
-        for (const item of events) {
-          sequence += 1;
-          const idempotencyKey = `prop:${sequence}`;
-          const lines: PostingLine[] = linesFor(item);
+      fc.asyncProperty(
+        fc.array(event, { minLength: 1, maxLength: 12 }),
+        async (events: LedgerEvent[]) => {
+          for (const item of events) {
+            sequence += 1;
+            const idempotencyKey = `prop:${sequence}`;
+            const lines: PostingLine[] = linesFor(item);
 
-          await ledger.postEntry({
-            businessId: id,
-            description: `${item.kind} ${sequence}`,
-            sourceType: 'ADJUSTMENT',
-            sourceId: `prop-${sequence}`,
-            idempotencyKey,
-            lines,
-          });
-        }
+            await ledger.postEntry({
+              businessId: id,
+              description: `${item.kind} ${sequence}`,
+              sourceType: 'ADJUSTMENT',
+              sourceId: `prop-${sequence}`,
+              idempotencyKey,
+              lines,
+            });
+          }
 
-        // Invariant 1: every entry balances, per currency.
-        const perEntry = await h.prisma.client.$queryRawUnsafe<
-          { entry_id: string; debits: bigint; credits: bigint }[]
-        >(
-          `SELECT l.entry_id,
+          // Invariant 1: every entry balances, per currency.
+          const perEntry = await h.prisma.client.$queryRawUnsafe<
+            { entry_id: string; debits: bigint; credits: bigint }[]
+          >(
+            `SELECT l.entry_id,
                   SUM(CASE WHEN l.direction='DEBIT'  THEN l.amount ELSE 0 END)::BIGINT AS debits,
                   SUM(CASE WHEN l.direction='CREDIT' THEN l.amount ELSE 0 END)::BIGINT AS credits
              FROM journal_lines l
              JOIN journal_entries e ON e.id = l.entry_id
             WHERE e.business_id = $1
             GROUP BY l.entry_id, l.currency`,
-          id,
-        );
-        for (const row of perEntry) {
-          expect(BigInt(row.debits)).toBe(BigInt(row.credits));
-        }
+            id,
+          );
+          for (const row of perEntry) {
+            expect(BigInt(row.debits)).toBe(BigInt(row.credits));
+          }
 
-        // Invariant 2: the whole ledger balances per currency.
-        for (const row of await ledger.trialBalance(id)) {
-          expect(BigInt(row.debits)).toBe(BigInt(row.credits));
-        }
+          // Invariant 2: the whole ledger balances per currency.
+          for (const row of await ledger.trialBalance(id)) {
+            expect(BigInt(row.debits)).toBe(BigInt(row.credits));
+          }
 
-        // The view must still agree with the live figures.
-        const [view, live] = await Promise.all([ledger.balances(id), ledger.balancesLive(id)]);
-        const key2 = (rows: { code: string; currency: string; balance: bigint }[]) =>
-          rows.map((r) => `${r.code}:${r.currency}:${r.balance}`).sort().join('|');
-        expect(key2(view)).toBe(key2(live));
+          // The view must still agree with the live figures.
+          const [view, live] = await Promise.all([ledger.balances(id), ledger.balancesLive(id)]);
+          const key2 = (rows: { code: string; currency: string; balance: bigint }[]) =>
+            rows
+              .map((r) => `${r.code}:${r.currency}:${r.balance}`)
+              .sort()
+              .join('|');
+          expect(key2(view)).toBe(key2(live));
 
-        return true;
-      }),
+          return true;
+        },
+      ),
       // Each run posts real rows to real Postgres, so the count is tuned to
       // stay useful without making the suite crawl.
       { numRuns: 25 },

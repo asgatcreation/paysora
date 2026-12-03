@@ -244,11 +244,11 @@ export async function cleanUp(
     await prisma.client.membership.deleteMany({ where: { userId: { in: userIds } } });
   }
   if (businessIds.length > 0) {
-    // The ledger is append-only, and the immutability trigger is statement-
-    // level: deleting a business cascades to journal_entries and is refused
-    // even when there are no rows to delete. TRUNCATE fires TRUNCATE triggers
-    // rather than DELETE ones, so it is the only way past it — deliberately,
-    // since it needs table-level privilege and no application code does it.
+    // The ledger is append-only: deleting a business cascades to
+    // journal_entries, and the immutability trigger refuses every row it
+    // reaches. TRUNCATE fires TRUNCATE triggers rather than DELETE ones, so
+    // it is the only way past the guard — deliberately, since it needs
+    // table-level privilege and no application code does it.
     await prisma.client.$executeRawUnsafe(
       'TRUNCATE journal_lines, journal_entries RESTART IDENTITY',
     );

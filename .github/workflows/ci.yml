@@ -1,0 +1,99 @@
+name: CI
+
+# Every push to main and every pull request runs the same checks a developer
+# runs locally, in the same order: format, build, lint, typecheck, then the
+# integration tests against a real Postgres.
+#
+# The integration tests are not mocked. They boot the whole NestJS application
+# against a real database so that the ledger's guards — the CHECK constraints,
+# the deferred balance trigger, the immutability triggers — are the ones under
+# test. A suite that stubbed the database would prove nothing about them.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# A second push to the same branch makes the first run's answer worthless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Format, build, lint, typecheck, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        # Pinned to the same major the application runs on. The migrations use
+        # uuidv7(), a Postgres 18 builtin, so an older image would fail at the
+        # first migration rather than at some subtle later difference.
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: paysora
+          # A throwaway password for a container that exists for four minutes
+          # and listens only inside this job's network. Not a secret.
+          POSTGRES_PASSWORD: paysora_ci
+          # The tests refuse to run against a database whose name does not end
+          # in _test, so the service creates one that does.
+          POSTGRES_DB: paysora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paysora -d paysora_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # Read by apps/api/test/setup-env.ts, which points the suite at this
+      # database before AppModule is imported and the configuration is read.
+      TEST_DATABASE_URL: postgresql://paysora:paysora_ci@127.0.0.1:5432/paysora_test
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm before Node: setup-node's pnpm cache needs the pnpm binary to
+      # already exist so it can ask it where the store is.
+      - uses: pnpm/action-setup@v6
+        # No version here on purpose — it reads packageManager from
+        # package.json, so CI cannot drift from the local pnpm.
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      # First, because lint, typecheck and test all depend on it in turbo.json:
+      # @paysora/db's build is what runs `prisma generate`, and without the
+      # generated client nothing else type-checks.
+      - name: Build
+        run: pnpm build
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # Creates nothing here (POSTGRES_DB already did) and applies every
+      # migration. Worth running as its own step: a migration that does not
+      # apply to an empty database is a deployment failure, and this is where
+      # it should surface.
+      - name: Apply migrations to the test database
+        run: pnpm test:db
+
+      - name: Test
+        run: pnpm test

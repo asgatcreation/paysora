@@ -108,7 +108,9 @@ export class LedgerService {
    * deferred constraint trigger fires at COMMIT. The check here exists only
    * to fail with a message that names the caller's mistake.
    */
-  async postEntry(input: PostEntryInput): Promise<{ id: string; entryNumber: number; replayed: boolean }> {
+  async postEntry(
+    input: PostEntryInput,
+  ): Promise<{ id: string; entryNumber: number; replayed: boolean }> {
     this.assertBalanced(input);
 
     for (let attempt = 1; attempt <= SERIALIZATION_RETRIES; attempt += 1) {
@@ -312,7 +314,12 @@ export class LedgerService {
   async checkInvariants(): Promise<{
     healthy: boolean;
     unbalancedEntries: { entryId: string; currency: string; debits: bigint; credits: bigint }[];
-    unbalancedBusinesses: { businessId: string; currency: string; debits: bigint; credits: bigint }[];
+    unbalancedBusinesses: {
+      businessId: string;
+      currency: string;
+      debits: bigint;
+      credits: bigint;
+    }[];
     orphanEntries: number;
   }> {
     const unbalancedEntries = await this.prisma.client.$queryRaw<

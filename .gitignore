@@ -44,3 +44,4 @@ Thumbs.db
 
 # Written by the CI test step so the next step can assert the suites ran.
 test-output.txt
+test-output.plain.txt

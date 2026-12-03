@@ -111,6 +111,14 @@ jobs:
       - name: Prove the suites actually ran
         shell: bash
         run: |
+          # Turbo and Vitest colour their output when they detect CI, which
+          # puts escape sequences between the words of the summary line — a
+          # pattern spanning them never matches, while a plain filename
+          # substring does. So assert against a stripped copy, and leave the
+          # log itself coloured for whoever reads it.
+          sed -r 's/\x1B\[[0-9;?]*[a-zA-Z]//g; s/\x1B\][^\x07]*\x07//g' \
+            test-output.txt > test-output.plain.txt
+
           missing=0
           for suite in \
             packages/shared/test/money.test.ts \
@@ -122,15 +130,23 @@ jobs:
             # Vitest prints paths relative to its own package, so match on the
             # part after the package directory.
             needle="${suite#*/test/}"
-            if ! grep -q "test/${needle}" test-output.txt; then
+            if ! grep -q "test/${needle}" test-output.plain.txt; then
               echo "::error::${suite} did not run"
               missing=1
             fi
           done
-          # Vitest's own summary line, so a run that collected zero tests fails.
-          if ! grep -qE 'Tests +[0-9]+ passed' test-output.txt; then
+
+          # Vitest's own summary, so a run that collected nothing fails.
+          if ! grep -qE 'Tests[[:space:]]+[0-9]+ passed' test-output.plain.txt; then
             echo "::error::no vitest summary line: nothing was collected"
             missing=1
           fi
-          grep -E 'Test Files|Tests +[0-9]+ passed' test-output.txt
+
+          # Published as an annotation, which is readable on the run page
+          # without signing in — so the counts are visible to anyone looking at
+          # the badge, not only to whoever can open the logs.
+          total=$(grep -oE 'Tests[[:space:]]+[0-9]+ passed' test-output.plain.txt \
+            | grep -oE '[0-9]+' | awk '{ sum += $1 } END { print sum + 0 }')
+          echo "::notice::${total} tests passed across all suites"
+
           exit "$missing"

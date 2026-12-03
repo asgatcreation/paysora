@@ -95,5 +95,42 @@ jobs:
       - name: Apply migrations to the test database
         run: pnpm test:db
 
+      # A green tick is only worth something if it cannot be green while the
+      # tests did not run. A misconfigured filter, a renamed script or a task
+      # graph that quietly matched nothing all exit 0 and look identical to a
+      # passing suite from the outside. So capture the output and assert that
+      # each suite is in it, by name.
       - name: Test
-        run: pnpm test
+        shell: bash
+        run: |
+          # GitHub's default bash has -e but not pipefail, so a failing pnpm
+          # piped into tee would otherwise be reported as a success.
+          set -o pipefail
+          pnpm test 2>&1 | tee test-output.txt
+
+      - name: Prove the suites actually ran
+        shell: bash
+        run: |
+          missing=0
+          for suite in \
+            packages/shared/test/money.test.ts \
+            packages/shared/test/roles.test.ts \
+            apps/api/test/workspaces.test.ts \
+            apps/api/test/permissions.test.ts \
+            apps/api/test/ledger.test.ts
+          do
+            # Vitest prints paths relative to its own package, so match on the
+            # part after the package directory.
+            needle="${suite#*/test/}"
+            if ! grep -q "test/${needle}" test-output.txt; then
+              echo "::error::${suite} did not run"
+              missing=1
+            fi
+          done
+          # Vitest's own summary line, so a run that collected zero tests fails.
+          if ! grep -qE 'Tests +[0-9]+ passed' test-output.txt; then
+            echo "::error::no vitest summary line: nothing was collected"
+            missing=1
+          fi
+          grep -E 'Test Files|Tests +[0-9]+ passed' test-output.txt
+          exit "$missing"

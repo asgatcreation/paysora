@@ -41,3 +41,6 @@ Thumbs.db
 
 # sentry
 .sentryclirc
+
+# Written by the CI test step so the next step can assert the suites ran.
+test-output.txt
